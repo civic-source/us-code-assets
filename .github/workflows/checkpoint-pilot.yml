@@ -1,0 +1,84 @@
+name: Single draft checkpoint pilot
+on:
+  push:
+    branches: [pilot/checkpoint-479059955]
+permissions: {}
+concurrency:
+  group: checkpoint-pilot-479059955
+  cancel-in-progress: false
+jobs:
+  checkpoint:
+    if: github.repository == 'civic-source/us-code-assets' && github.event.created && !github.event.deleted && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Check draft, upload once, and verify by asset ID
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import base64, hashlib, io, json, os, subprocess, urllib.request, zipfile
+          
+          repo = 'civic-source/us-code-assets'
+          release_id = 479059955
+          tag = 'checkpoint-pilot-pl119-154-20261212'
+          digest = 'f836ab266f8b976237482a27e1e2f6bff056ec7980819e33c749e733325ddab5'
+          name = digest + '.zip'
+          root = 'repos/' + repo
+          release = f'{root}/releases/{release_id}'
+          payload = base64.b64decode('UEsDBBQAAAAAAAAAjF3obEiDrQAAAK0AAAASAAAAZml4dHVyZS9pbmRleC5odG1sPCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0iZW4iPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48dGl0bGU+Q2hlY2twb2ludCBmaXh0dXJlPC90aXRsZT48bWFpbj48aDE+U3ludGhldGljIGNoZWNrcG9pbnQgZml4dHVyZTwvaDE+PHA+U3RvcmFnZSByZWFkYmFjayB0ZXN0LjwvcD48L21haW4+PC9odG1sPgpQSwMEFAAAAAAAAACMXV3llc18AAAAfAAAAA0AAABtYW5pZmVzdC5qc29uW3siYnl0ZXMiOiAxNzMsICJwYXRoIjogImZpeHR1cmUvaW5kZXguaHRtbCIsICJzaGEyNTYiOiAiZmNmOWU2ZDU5ZmMwMGFlOWQ1NDNjMGNmY2I2YzUxZjBmMTNlMDJkYmVlYTljZjM1NGViYjFjNGM3NzlkYzgxZCJ9XVBLAQIUAxQAAAAAAAAAjF3obEiDrQAAAK0AAAASAAAAAAAAAAAAAACAAQAAAABmaXh0dXJlL2luZGV4Lmh0bWxQSwECFAMUAAAAAAAAAIxdXeWVzXwAAAB8AAAADQAAAAAAAAAAAAAAgAHdAAAAbWFuaWZlc3QuanNvblBLBQYAAAAAAgACAHsAAACEAQAAAAA=')
+          member_hash = 'fcf9e6d59fc00ae9d543c0cfcb6c51f0f13e02dbeea9cf354ebb1c4c779dc81d'
+          
+          def verify(data):
+              assert len(data) == 533 and hashlib.sha256(data).hexdigest() == digest
+              with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                  assert sorted(archive.namelist()) == ['fixture/index.html', 'manifest.json']
+                  member = archive.read('fixture/index.html')
+                  assert len(member) == 173 and hashlib.sha256(member).hexdigest() == member_hash
+                  assert json.loads(archive.read('manifest.json')) == [
+                      dict(path='fixture/index.html', bytes=173, sha256=member_hash)]
+          
+          def read(path, binary=False):
+              args = ['gh', 'api', '--hostname', 'github.com', path]
+              if binary:
+                  args.extend(['-H', 'Accept: application/octet-stream'])
+              data = subprocess.check_output(args, timeout=30)
+              return data if binary else json.loads(data)
+          
+          def upload():
+              # No retry or redirect for the single authenticated POST.
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args):
+                      return None
+              url = f'https://uploads.github.com/{release}/assets?name={name}'
+              req = urllib.request.Request(url, data=payload, method='POST', headers={
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Content-Type': 'application/zip', 'Accept': 'application/vnd.github+json'})
+              with urllib.request.build_opener(NoRedirect).open(req, timeout=30) as response:
+                  assert response.status == 201
+                  return json.load(response)
+          
+          def run(get, post):
+              def state():
+                  r = get(release)
+                  assert r['id'] == release_id and r['draft'] is True and r['published_at'] is None
+                  assert r['name'] == r['tag_name'] == tag
+                  assert r['target_commitish'] == '26859635ee612f5d61e637d0c529eca32b331590'
+                  assert get(root + '/git/matching-refs/tags/' + tag) == []
+                  assets = get(release + '/assets?per_page=100')
+                  assert r['assets'] == assets
+                  return assets
+              verify(payload)
+              assert state() == []
+              a = post()
+              assert a['state'] == 'uploaded' and a['name'] == name and a['size'] == 533
+              assert type(a['id']) is int and a['id'] > 0
+              final = state()
+              assert len(final) == 1 and final[0]['id'] == a['id'] and final[0]['name'] == name
+              verify(get(f"{root}/releases/assets/{a['id']}", True))
+              print('Runner readback verified:', a['id'], digest, '533 bytes. Separate Codex restore pending.')
+          
+          if __name__ == '__main__':
+              run(read, upload)
