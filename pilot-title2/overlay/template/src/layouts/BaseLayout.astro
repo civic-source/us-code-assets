@@ -1,0 +1,6 @@
+---
+import { candidate } from '../lib/private-candidate';
+const edition=candidate();
+const {title}=Astro.props;
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta name="robots" content="noindex"/><meta name="candidate-edition" content={edition.edition}/><title>{title}</title><style>body{max-width:76ch;margin:auto;padding:1rem;font:1.125rem/1.55 system-ui}a:focus-visible{outline:3px solid}article{font-family:Georgia,serif}</style></head><body><a href="#main">Skip to content</a><header><p>Private reader candidate · <a href="https://uscode.house.gov/download/119-154.html">OLRC PL 119-154</a></p></header><main id="main" tabindex="-1"><slot/></main></body></html>

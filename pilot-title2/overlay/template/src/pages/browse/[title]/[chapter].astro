@@ -1,0 +1,116 @@
+---
+import { candidate } from '../../../lib/private-candidate';
+import { getCollection } from 'astro:content';
+import { buildOlrcSectionUrl, compareSectionNumbers } from '@civic-source/shared';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import Breadcrumbs from '../../../components/Breadcrumbs.astro';
+import { requiresCurrentSourceFallback } from '../../../lib/source-withdrawal';
+import publicationReceipt from '../../../../public/publication-receipt.json';
+import { routeCoordinates } from '../../../lib/citation-routes';
+import { officialChapterHeading } from '../../../lib/chapter-headings';
+import { getCurrentReleaseDisplay } from '../../../lib/release-currency';
+import { TITLE_NAMES } from '../../../data/title-names';
+
+export async function getStaticPaths() {
+  const entries = await getCollection('statutes');
+
+  // Group by title+chapter
+  const byTitleChapter = new Map<string, typeof entries>();
+  for (const entry of entries) {
+    const coordinates = routeCoordinates(entry.id);
+    if (!coordinates.ok) throw coordinates.error;
+    const key = `${coordinates.value.title}-${coordinates.value.chapter}`;
+    if (!byTitleChapter.has(key)) {
+      byTitleChapter.set(key, []);
+    }
+    byTitleChapter.get(key)!.push(entry);
+  }
+
+  return [...byTitleChapter.values()].map((chapterEntries) => {
+    const coordinates = routeCoordinates(chapterEntries[0]!.id);
+    if (!coordinates.ok) throw coordinates.error;
+    const titleNum = coordinates.value.title;
+    const chapterNum = coordinates.value.chapter;
+    const sections = chapterEntries
+      .sort((a, b) => compareSectionNumbers(a.data.usc_section, b.data.usc_section))
+      .map(entry => {
+        const status = entry.data.status ?? 'active';
+        const isInactive = status !== 'active' ||
+          entry.data.title.includes('Repealed') || entry.data.title.includes('Reserved') ||
+          entry.data.title.includes('Omitted') || entry.data.title.includes('Transferred') ||
+          entry.data.title.includes('Renumbered');
+        const statusLabel = status !== 'active' ? status.charAt(0).toUpperCase() + status.slice(1) : (
+          entry.data.title.includes('Repealed') ? 'Repealed' :
+          entry.data.title.includes('Reserved') ? 'Reserved' :
+          entry.data.title.includes('Omitted') ? 'Omitted' :
+          entry.data.title.includes('Renumbered') ? 'Renumbered' :
+          entry.data.title.includes('Transferred') ? 'Transferred' : null
+        );
+        return {
+          id: entry.id,
+          number: entry.data.usc_section,
+          heading: entry.data.title.replace(/^Section \S+ - /, ''),
+          isInactive,
+          statusLabel,
+          withdrawn: requiresCurrentSourceFallback({
+            dataCommit: publicationReceipt.acceptedDataCommitSha,
+            title: titleNum,
+            section: entry.data.usc_section,
+            get body() { return entry.body ?? ''; },
+          }),
+        };
+      });
+    return {
+      params: { title: `title-${titleNum}`, chapter: `chapter-${chapterNum}` },
+      props: { titleNum, chapterNum, sections },
+    };
+  });
+}
+
+const { titleNum, chapterNum, sections } = Astro.props;
+const edition = {tag:candidate().edition,shortLabel:'PL 119-154'};
+const chapterHeading = officialChapterHeading(edition.tag, titleNum, chapterNum);
+const titleName = TITLE_NAMES[titleNum] ?? `Title ${titleNum}`;
+const base = import.meta.env.BASE_URL;
+const activeCount = sections.filter(s => !s.isInactive).length;
+---
+
+<BaseLayout
+  title={`Title ${titleNum}, Chapter ${chapterNum} — ${titleName}`}
+  description={`Chapter ${chapterNum} of Title ${titleNum} of the United States Code (${sections.length} sections)`}
+  wide={true}
+>
+  <h1 class="text-navy dark:text-amber">
+    Title {titleNum}, Chapter {chapterNum}{chapterHeading ? ` — ${chapterHeading}` : ''}
+  </h1>
+  <p class="not-prose font-sans text-sm text-slate dark:text-gray-400">
+    {titleName} &mdash; {activeCount} active section{activeCount !== 1 ? 's' : ''}{sections.length !== activeCount ? `, ${sections.length - activeCount} inactive` : ''}
+  </p>
+
+  <nav id="section-index" aria-labelledby="chapter-sections" class="my-6">
+    <h2 id="chapter-sections">Sections in this chapter</h2>
+    <p>Source edition: {edition.shortLabel}. Open a section to read or print its text.</p>
+    <ul>
+      {sections.map(section => (
+        <li id={`section-${section.number}`}>
+          <a href={`${base}statute/${section.id}/`}>§ {section.number} — {section.heading}</a>
+          {section.statusLabel && <span> ({section.statusLabel})</span>}
+          {section.withdrawn && (
+            <p data-current-source-fallback data-pagefind-ignore>
+              Current text temporarily unavailable. This publication’s rendering is incomplete and has been withdrawn.
+              {' '}<a href={buildOlrcSectionUrl(titleNum, section.number)}>Read this section at the official OLRC source</a>
+              {' · '}<a href={`${base}publication-history.json`}>Retained publication records</a>
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+  </nav>
+
+  <!-- Back to title link -->
+  <div class="not-prose mt-8 border-t border-gray-200 pt-4 dark:border-gray-800">
+    <a href={`${base}browse/title-${titleNum}/`} class="font-sans text-sm text-teal hover:underline">
+      &larr; Back to Title {titleNum} table of contents
+    </a>
+  </div>
+</BaseLayout>

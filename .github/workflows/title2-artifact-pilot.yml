@@ -1,0 +1,43 @@
+name: Title 2 private-candidate checkpoint
+on:
+  create:
+permissions:
+  contents: read
+concurrency:
+  group: pilot-title2-119154-artifact-v1
+  cancel-in-progress: false
+jobs:
+  batch:
+    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title2-119154-artifact-v1' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title2-119154-artifact-v1' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: civic-source/us-code-tracker
+          ref: ddccc9eba2132d0e41e9f3b92452957ff7868d24
+          path: tracker
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.1.1
+          run_install: false
+      - name: Build and verify one candidate
+        shell: bash
+        run: bash pilot-title2/bootstrap.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: title2-119154-candidate
+          path: |
+            delivery/checkpoint.tgz
+            delivery/verification.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

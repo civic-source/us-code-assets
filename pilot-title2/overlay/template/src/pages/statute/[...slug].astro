@@ -1,0 +1,118 @@
+---
+import { getCollection, render } from 'astro:content';
+import { routeCoordinates } from '../../lib/citation-routes';
+import { sectionNavigation, sectionSourcePath } from '../../lib/section-navigation';
+import { withSubsectionAnchors } from '../../lib/anchored-entry';
+import {
+  buildCourtListenerSearchUrl,
+  buildOlrcSectionUrl,
+} from '@civic-source/shared';
+import type { ImplementingRegulation, SourceRefreshMeta } from '@civic-source/types';
+import type { CaseAnnotation } from '../../lib/types';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import DiffViewer from '../../components/DiffViewer.svelte';
+import StatuteInspector from '../../components/StatuteInspector.svelte';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import ArticleToc from '../../components/ArticleToc.svelte';
+import SummaryBox from '../../components/SummaryBox.astro';
+import ReadingToolbar from '../../components/ReadingToolbar.svelte';
+import HistoricalReleaseViewer from '../../components/HistoricalReleaseViewer.svelte';
+import { requiresCurrentSourceFallback } from '../../lib/source-withdrawal';
+import publicationReceipt from '../../../public/publication-receipt.json';
+
+export async function getStaticPaths() {
+  const [entries, allAnnotations, allRegulations] = await Promise.all([
+    getCollection('statutes'),
+    getCollection('annotations').catch(() => []),
+    getCollection('regulations').catch(() => []),
+  ]);
+
+  // Pre-index annotations and regulations by targetSection id in O(1) maps
+  const annotationsMap = new Map<string, typeof allAnnotations[number]>();
+  for (const ann of allAnnotations) {
+    annotationsMap.set(ann.id, ann);
+  }
+  const regulationsMap = new Map<string, typeof allRegulations[number]>();
+  for (const reg of allRegulations) {
+    regulationsMap.set(reg.id, reg);
+  }
+
+  const navigation = sectionNavigation(entries);
+  if (!navigation.ok) throw navigation.error;
+  return entries.map((entry) => {
+    const neighbors = navigation.value.get(entry.id);
+    if (!neighbors) throw new Error('Missing collected section navigation');
+    const { chapterSiblings, prevChapterLast, nextChapterFirst } = neighbors;
+
+    const sidecarId = `title-${entry.data.usc_title}/section-${entry.data.usc_section}`;
+    const annotation = annotationsMap.get(sidecarId);
+    const regulationSidecar = regulationsMap.get(sidecarId);
+    let precedentCases: CaseAnnotation[] = [];
+
+    if (annotation) {
+      precedentCases = annotation.data.cases.map(c => ({
+        caseName: c.caseName,
+        citation: c.citation ?? '',
+        court: (c.court === 'SCOTUS' || c.court === 'Appellate' ? c.court : 'District') as CaseAnnotation['court'],
+        date: c.date,
+        holdingSummary: c.holdingSummary ?? '',
+        retrievalExcerpt: c.retrievalExcerpt,
+        reviewedProposition: c.reviewedProposition,
+        supportingOpinionPassage: c.supportingOpinionPassage,
+        retrievalQuery: c.retrievalQuery,
+        retrievedAt: c.retrievedAt,
+        extractionState: c.extractionState,
+        editorialReview: c.editorialReview,
+        versionAlignmentState: c.versionAlignmentState,
+        sourceUrl: c.sourceUrl ?? '',
+        impact: (
+          c.impact === 'unconstitutional' ||
+          c.impact === 'narrowed' ||
+          c.impact === 'historical' ||
+          c.impact === 'interpretation'
+            ? c.impact
+            : 'unverified_mention'
+        ) as CaseAnnotation['impact'],
+        statuteVersionRef: c.statuteVersionRef,
+        statuteVersionNote: c.statuteVersionNote,
+      }));
+    }
+
+    const annotationRefreshStatus = annotation?.data.refreshStatus as SourceRefreshMeta | undefined;
+    const sectionRegulations: ImplementingRegulation[] = regulationSidecar?.data.regulations ?? [];
+    const regulationRefreshStatus = regulationSidecar?.data.refreshStatus as SourceRefreshMeta | undefined;
+
+    return {
+      params: { slug: entry.id },
+      props: {
+        entry,
+        chapterSiblings,
+        prevChapterLast,
+        nextChapterFirst,
+        precedentCases,
+        annotationRefreshStatus,
+        sectionRegulations,
+        regulationRefreshStatus,
+      },
+    };
+  });
+}
+
+const {
+  entry,
+  chapterSiblings,
+  prevChapterLast,
+  nextChapterFirst,
+  precedentCases = [],
+  annotationRefreshStatus,
+  sectionRegulations = [],
+  regulationRefreshStatus,
+} = Astro.props;
+const anchoredEntry = await withSubsectionAnchors(entry);
+if (!anchoredEntry.ok) throw anchoredEntry.error;
+const { Content } = await render(anchoredEntry.value);
+
+const base=import.meta.env.BASE_URL;
+const chapter=entry.id.split('/').slice(0,2).join('/');
+---
+<BaseLayout title={entry.data.title}><nav aria-label="Chapter"><a href={base+'browse/'+chapter+'/'}>Title {entry.data.usc_title}, chapter {entry.data.chapter}</a></nav><article data-pagefind-body><Content/></article></BaseLayout>
