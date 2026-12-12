@@ -2,6 +2,7 @@ import gzip,hashlib,json,os,shutil,stat,subprocess,sys,zipfile
 from collections import defaultdict
 from pathlib import Path
 from html import escape
+from memory_capacity import available_memory
 H=lambda b:hashlib.sha256(b).hexdigest()
 BASE=Path(__file__).resolve().parent
 def need(condition,message):
@@ -11,10 +12,8 @@ def checkfile(p,d):
 def gate(tmp,ssd):
  for p,amount in [(tmp,2290000000),(ssd,8*1024**3)]:
   v=os.statvfs(p);need(v.f_bavail*v.f_frsize>=amount and v.f_favail>=200000,'capacity: '+str(p))
- cg=Path('/sys/fs/cgroup')
- lim=(cg/'memory.max').read_text().strip()
- avail=int(next(l.split()[1] for l in Path('/proc/meminfo').read_text().splitlines() if l.startswith('MemAvailable:')))*1024
- if lim!='max':avail=min(avail,int(lim)-int((cg/'memory.current').read_text()))
+ avail,version,depth=available_memory()
+ print(f'memory preflight: {version}, {depth} accounting levels, {avail} available bytes',flush=True)
  need(avail>=6*1024**3,'memory capacity')
 def closure(paths,expected):
  need(len(paths)==len(set(paths))==len(expected) and set(paths)==set(expected),'route mismatch')
