@@ -31,10 +31,30 @@ class Handler(BaseHTTPRequestHandler):
   b=p.read_bytes();self.send_response(200);self.send_header('Content-Type',mimetypes.guess_type(p)[0] or 'application/octet-stream');self.end_headers();self.wfile.write(b)
 srv=ThreadingHTTPServer(('127.0.0.1',0),Handler);Thread(target=srv.serve_forever,daemon=True).start()
 origin=f'http://127.0.0.1:{srv.server_port}';ch=next(iter(chapters));url=chapters[ch][0]
-# JS-disabled Chromium receives the actual chapter document and both endpoint articles.
-for path in [prefix+ch,url,chapters[next(reversed(chapters))][-1]]:
- doc=subprocess.check_output(['google-chrome','--headless','--disable-gpu','--blink-settings=scriptEnabled=false','--dump-dom',origin+path],timeout=35)
- assert b'<h1' in doc and (b'<article' in doc if '/statute/' in path else url.encode() in doc)
+# Probe both ends of the admitted inventory and follow a chapter round trip.
+first=chapters[ch][0];last=chapters[next(reversed(chapters))][-1]
+by_route={prefix+r['route'][:-10]:r for r in scope if r['state']=='eligible-private'}
+def article_case(path,click=False):
+ r=by_route[path]
+ title_parser=TitleText()
+ title_parser.feed((stage/'reader'/r['route']).read_text())
+ label=r['identifier'].rsplit('/s',1)[1]
+ start='Section '+label+' - '
+ assert title_parser.title.startswith(start),(path,'document title',title_parser.title)
+ return dict(path=path,digest=owners[path][2],heading='§ '+label+'. '+title_parser.title[len(start):],
+             back=path.rsplit('/',2)[0].replace('/statute/','/browse/',1)+'/',click=click)
+class TitleText(HTMLParser):
+ def __init__(self):super().__init__();self.active=False;self.title=''
+ def handle_starttag(self,tag,attrs):
+  if tag=='title':self.active=True
+ def handle_endtag(self,tag):
+  if tag=='title':self.active=False
+ def handle_data(self,data):
+  if self.active:self.title+=data
+inventory=json.loads((stage/'manifest.json').read_bytes())
+chapter_case=dict(path=prefix+ch,chapter=True,section=first,heading=ch.rstrip('/').rsplit('/',1)[1],
+                  digest=inventory['reader/'+ch+'index.html'][1])
+cases=[chapter_case,article_case(first,True),dict(chapter_case,click=True),article_case(last)]
 # Browser navigation uses only owners independently bound to this edition and generation.
 class Probe(Handler):
  def do_GET(self):
@@ -72,7 +92,10 @@ else if(m.method==='Network.loadingFinished')finished.add(m.params.requestId)};
 const call=(method,params={})=>new Promise((ok,no)=>{pending.set(++seq,[ok,no]);ws.send(JSON.stringify({id:seq,method,params}))});
 const evalJS=async expression=>(await call('Runtime.evaluate',{expression,returnByValue:true})).result.value;
 async function wait(fn){for(let i=0;i<250;i++){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,80))}throw Error('browser gate timeout')}
-await call('Network.enable');await call('Page.enable');await call('Page.navigate',{url:origin+prefix+'probe'});
+await call('Network.enable');await call('Page.enable');
+const {verifyReader}=await import(process.argv[5]);
+await verifyReader({call,docs,finished,wait,origin,cases:JSON.parse(process.argv[6])});
+await call('Page.navigate',{url:origin+prefix+'probe'});
 const binding=JSON.parse(await wait(()=>evalJS('document.querySelector("#result")?.dataset.binding')));
 await evalJS('document.getElementById("result").click()');
 const dest=origin+binding[3];await wait(()=>docs.has(dest)&&finished.has(docs.get(dest)[0]));const [id,status]=docs.get(dest);assert.equal(status,200);
@@ -82,13 +105,13 @@ assert(await evalJS('!!document.querySelector("article") && !!document.querySele
 console.log(JSON.stringify(binding));ws.close()"""
 with tempfile.TemporaryDirectory() as profile:
  import time
- chrome=subprocess.Popen(['google-chrome','--headless','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'])
+ chrome=subprocess.Popen(['google-chrome','--headless','--disable-background-networking','--no-proxy-server','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'])
  try:
   portfile=Path(profile)/'DevToolsActivePort'
   for i in range(100):
    if portfile.exists():break
    time.sleep(.1)
-  result=subprocess.check_output(['node','--input-type=module','-',portfile.read_text().splitlines()[0],origin,prefix],input=cdp.encode(),timeout=40)
+  result=subprocess.check_output(['node','--input-type=module','-',portfile.read_text().splitlines()[0],origin,prefix,Path(__file__).with_name('reader-smoke.mjs').resolve().as_uri(),json.dumps(cases)],input=cdp.encode(),timeout=100)
   oid,loc,digest,route=json.loads(result);assert owners[route]==[oid,loc,digest]
  finally:chrome.terminate();chrome.wait(timeout=10)
 
