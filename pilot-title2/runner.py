@@ -3,6 +3,7 @@ from collections import defaultdict
 from pathlib import Path
 from html import escape
 from memory_capacity import available_memory
+from transition import effective
 H=lambda b:hashlib.sha256(b).hexdigest()
 BASE=Path(__file__).resolve().parent
 def need(condition,message):
@@ -17,13 +18,13 @@ def gate(tmp,ssd):
  need(avail>=6*1024**3,'memory capacity')
 def closure(paths,expected):
  need(len(paths)==len(set(paths))==len(expected) and set(paths)==set(expected),'route mismatch')
-def main():
+def main(receipt=None):
  archive,body,template,deps,indexer,tmp,stage=map(lambda x:Path(x).resolve(),sys.argv[1:])
  pins=json.loads((BASE/'pins.json').read_text())
  checkfile(archive,pins['zip']);checkfile(indexer,pins['pagefind']);checkfile(BASE/'scope.gz',pins['scope'])
  with zipfile.ZipFile(archive) as z:
   need(z.namelist().count('usc02.xml')==1 and H(z.read('usc02.xml'))==pins['member'],'member')
- rows=json.loads(gzip.decompress((BASE/'scope.gz').read_bytes()))
+ rows=effective(json.loads(gzip.decompress((BASE/'scope.gz').read_bytes())),receipt,pins['scope'])
  eligible=[r for r in rows if r['state']=='eligible-private']
  routes=[r['route'] for r in eligible];closure(routes,set(routes));need(len(routes)==1544 and len(rows)==1638,'owner coverage')
  chapters=defaultdict(list)
@@ -74,6 +75,8 @@ def main():
   dst=output/ch.replace('statute/','browse/',1)/'index.html';dst.parent.mkdir(parents=True,exist_ok=True)
   dst.write_text('<!doctype html><html lang="en"><meta charset="utf-8"><title>Title 2 chapter index</title><main><h1>'+escape(ch.split('/')[-1])+'</h1><p>Private PL 119-154</p><nav aria-label="Sections"><ol>'+''.join(entries)+'</ol></nav></main></html>')
  (stage/'routes.json').write_text(json.dumps(dict(edition='pl-119-154',owners=bound),sort_keys=True))
+ if receipt is not None:
+  (stage/'transition.json').write_text(json.dumps(receipt,sort_keys=True,separators=(',',':')))
  inventory={}
  for f in sorted(stage.rglob('*')):
   need(not f.is_symlink(),'link'); 

@@ -5,7 +5,8 @@ from threading import Thread
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit
 import mimetypes
-stage=Path(sys.argv[1]);scope=json.loads(gzip.decompress(Path(sys.argv[2]).read_bytes()))
+from transition import EXPECTED,verified_stage_receipt
+stage=Path(sys.argv[1]);mode=sys.argv[3];receipt_digest=verified_stage_receipt(stage,mode);scope=json.loads(gzip.decompress(Path(sys.argv[2]).read_bytes()))
 rows=json.loads((stage/'routes.json').read_bytes())
 assert rows['edition']=='pl-119-154'
 owners=rows['owners'];prefix='/us-code-tracker/'
@@ -55,10 +56,22 @@ inventory=json.loads((stage/'manifest.json').read_bytes())
 chapter_case=dict(path=prefix+ch,chapter=True,section=first,heading=ch.rstrip('/').rsplit('/',1)[1],
                   digest=inventory['reader/'+ch+'index.html'][1])
 cases=[chapter_case,article_case(first,True),dict(chapter_case,click=True),article_case(last)]
+extra=None
+if mode=='private-1511':
+ assert receipt_digest and inventory['transition.json'][1]==receipt_digest
+ extra=prefix+EXPECTED['route'][:-10]
+ assert owners[extra][:2]==[EXPECTED['xmlId'],EXPECTED['locator']]
+ for target,link_owner in [('/us/usc/t2/s1532','subsec-b-1'),('/us/usc/t2/s658','subsec-c')]:
+  candidates=[p for p,r in by_route.items() if r['identifier']==target]
+  assert len(candidates)==1
+  cases.extend([dict(article_case(extra),anchors=['subsec-a','subsec-b','subsec-b-1','subsec-b-2','subsec-c']),
+                dict(article_case(candidates[0],True),linkOwner=link_owner)])
 # Browser navigation uses only owners independently bound to this edition and generation.
 class Probe(Handler):
  def do_GET(self):
-  if self.path!=prefix+'probe':return super().do_GET()
+  if self.path not in (prefix+'probe',prefix+'probe-1511'):return super().do_GET()
+  if self.path.endswith('1511') and not extra:return self.send_error(404)
+  target=extra if self.path.endswith('1511') else None
   js="""import * as pf from './pagefind/pagefind.js';
 const owners=OWNERS,edition='pl-119-154',prefix='/us-code-tracker/';
 function bind(raw,e){
@@ -67,8 +80,13 @@ function bind(raw,e){
  return owners[raw];
 }
 try{
- const hits=await pf.search('Congress');const hit=await hits.results[0].data();
- const manifestPath=hit.url.startsWith('/statute/')?prefix+hit.url.slice(1):hit.url;
+ const required=TARGET, pathOf=hit=>hit.url.startsWith('/statute/')?prefix+hit.url.slice(1):hit.url;
+ const hits=await pf.search(required?'Cost of regulations':'Congress');
+ let hit;
+ if(required){for(const r of hits.results){const candidate=await r.data();if(pathOf(candidate)===required){hit=candidate;break}}}
+ else{hit=await hits.results[0].data()}
+ if(!hit)throw Error('expected search owner absent');
+ const manifestPath=pathOf(hit);
  const [id,locator,digest]=bind(manifestPath,edition);
  for(const [p,e] of [[manifestPath,'pl-119-142'],['/wrong/'+manifestPath,edition],[prefix+'statute/title-18/chapter-7/section-111/',edition],['https://example.invalid'+manifestPath,edition]]){
   let rejected=false;try{bind(p,e)}catch{rejected=true}if(!rejected)throw Error('bad negative');
@@ -76,7 +94,7 @@ try{
  const a=document.createElement('a');a.href=manifestPath;a.textContent=hit.meta.title||'Open result';a.id='result';
  a.dataset.binding=JSON.stringify([id,locator,digest,manifestPath]);document.body.append(a);
 }catch(e){document.body.dataset.error=String(e)}"""
-  b=('<!doctype html><script type="module">'+js.replace('OWNERS',json.dumps(owners).replace('<','\\u003c'))+'</script><body></body>').encode()
+  b=('<!doctype html><script type="module">'+js.replace('OWNERS',json.dumps(owners).replace('<','\\u003c')).replace('TARGET',json.dumps(target))+'</script><body></body>').encode()
   self.send_response(200);self.send_header('Content-Type','text/html');self.end_headers();self.wfile.write(b)
 srv.RequestHandlerClass=Probe
 # CDP captures the clicked document response itself; the filesystem oracle is independent.
@@ -95,14 +113,25 @@ async function wait(fn){for(let i=0;i<250;i++){const x=await fn();if(x)return x;
 await call('Network.enable');await call('Page.enable');
 const {verifyReader}=await import(process.argv[5]);
 await verifyReader({call,docs,finished,wait,origin,cases:JSON.parse(process.argv[6])});
-await call('Page.navigate',{url:origin+prefix+'probe'});
-const binding=JSON.parse(await wait(()=>evalJS('document.querySelector("#result")?.dataset.binding')));
-await evalJS('document.getElementById("result").click()');
-const dest=origin+binding[3];await wait(()=>docs.has(dest)&&finished.has(docs.get(dest)[0]));const [id,status]=docs.get(dest);assert.equal(status,200);
-const response=await call('Network.getResponseBody',{requestId:id});const bytes=Buffer.from(response.body,response.base64Encoded?'base64':'utf8');
-assert.equal(createHash('sha256').update(bytes).digest('hex'),binding[2]);assert.equal(await evalJS('location.href'),dest);
-assert(await evalJS('!!document.querySelector("article") && !!document.querySelector("h1")'));
-console.log(JSON.stringify(binding));ws.close()"""
+const outputs=[];
+for(const [probe,expected] of [['probe',null],['probe-1511',JSON.parse(process.argv[7])]]) {
+ if(probe==='probe-1511'&&!expected)continue;
+ await call('Page.navigate',{url:origin+prefix+probe});
+ await wait(async()=>await evalJS('location.href')===origin+prefix+probe);
+ const binding=JSON.parse(await wait(()=>evalJS('document.querySelector("#result")?.dataset.binding')));
+ if(expected)assert.equal(binding[3],expected);
+ const dest=origin+binding[3];docs.delete(dest);
+ await evalJS('document.getElementById("result").click()');
+ await wait(()=>docs.has(dest)&&finished.has(docs.get(dest)[0]));
+ const [id,status]=docs.get(dest);assert.equal(status,200);
+ const response=await call('Network.getResponseBody',{requestId:id});
+ const bytes=Buffer.from(response.body,response.base64Encoded?'base64':'utf8');
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),binding[2]);
+ assert.equal(await evalJS('location.href'),dest);
+ assert(await evalJS('!!document.querySelector("article") && !!document.querySelector("h1")'));
+ outputs.push(binding);
+}
+console.log(JSON.stringify(outputs));ws.close()"""
 with tempfile.TemporaryDirectory() as profile:
  import time
  chrome=subprocess.Popen(['google-chrome','--headless','--disable-background-networking','--no-proxy-server','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'])
@@ -111,7 +140,9 @@ with tempfile.TemporaryDirectory() as profile:
   for i in range(100):
    if portfile.exists():break
    time.sleep(.1)
-  result=subprocess.check_output(['node','--input-type=module','-',portfile.read_text().splitlines()[0],origin,prefix,Path(__file__).with_name('reader-smoke.mjs').resolve().as_uri(),json.dumps(cases)],input=cdp.encode(),timeout=100)
-  oid,loc,digest,route=json.loads(result);assert owners[route]==[oid,loc,digest]
+  result=subprocess.check_output(['node','--input-type=module','-',portfile.read_text().splitlines()[0],origin,prefix,Path(__file__).with_name('reader-smoke.mjs').resolve().as_uri(),json.dumps(cases),json.dumps(extra)],input=cdp.encode(),timeout=100)
+  bindings=json.loads(result);assert len(bindings)==(2 if mode=='private-1511' else 1)
+  for oid,loc,digest,route in bindings:assert owners[route]==[oid,loc,digest]
+  if extra:assert bindings[-1][-1]==extra
  finally:chrome.terminate();chrome.wait(timeout=10)
 

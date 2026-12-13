@@ -4,11 +4,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pilot-title2-119154-artifact-v3
+  group: pilot-title2-119154-artifact-v4
   cancel-in-progress: false
 jobs:
   batch:
-    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title2-119154-artifact-v3' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title2-119154-artifact-v3' && github.run_attempt == '1'
+    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title2-119154-artifact-v4' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title2-119154-artifact-v4' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -30,6 +30,8 @@ jobs:
           version: 11.1.1
           run_install: false
       - name: Build and verify one candidate
+        env:
+          CIVIC_TITLE2_MODE: private-1511
         shell: bash
         run: bash pilot-title2/bootstrap.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

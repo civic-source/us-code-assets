@@ -4,6 +4,7 @@ import { USLM_ELEMENTS } from './constants.js';
 import { createLogger, normalizeUscSection } from '@civic-source/shared';
 import { parseUslmXml } from './parser.js';
 import { extractTextFromNodes, findElements, getElementName } from './xml-utils.js';
+import { private1511, bindPrivateScope } from './candidate-1511.js';
 import { generateMarkdownForSection } from './markdown-generator.js';
 import type { MarkdownFile } from './markdown-generator.js';
 
@@ -154,6 +155,8 @@ export class XmlToMarkdownAdapter implements IXmlToMarkdownAdapter {
 
   observeCandidate?: (owner: {path: string; identifier: string | null; xmlId: string | null}, product: MarkdownFile) => void;
 
+  private1511Scope: Uint8Array|undefined;
+
   constructor(currentThrough = 'Unknown') {
     this.currentThrough = currentThrough;
   }
@@ -246,12 +249,20 @@ export class XmlToMarkdownAdapter implements IXmlToMarkdownAdapter {
       citations.set(routeNum, entry.recovered);
     }
     const files: MarkdownFile[] = [];
+    let context:ReturnType<typeof bindPrivateScope>|undefined;
+    try {
+      if (this.private1511Scope) context=bindPrivateScope(this.private1511Scope,xml,this.currentThrough);
+    } catch (e) {
+      return err(e instanceof Error?e:new Error(String(e)));
+    }
     let processed = 0;
     let skipped = 0;
 
     for (const entry of entries) {
       const { chapterNum, sectionChildren, sectionNum } = entry;
+      const owner = sourceOwners.get(sectionChildren);
       try {
+        if (!owner) throw new Error('missing source owner object');
         const file = generateMarkdownForSection(
           sectionChildren,
           titleNum,
@@ -260,17 +271,16 @@ export class XmlToMarkdownAdapter implements IXmlToMarkdownAdapter {
           this.currentThrough,
           undefined,
           entry.routeNum,
-          entry.chapterIdentifier
+          entry.chapterIdentifier,
+          context ? body=>private1511(body,sectionChildren,owner,context!) : undefined
         );
-        const owner = sourceOwners.get(sectionChildren);
-        if (!owner) throw new Error('missing source owner object');
         this.observeCandidate?.(owner,file);
         files.push(file);
         processed++;
       } catch (error: unknown) {
         skipped++;
         const message = error instanceof Error ? error.message : String(error);
-        if (entry.routeNum) return err(new Error(`Cannot generate qualified section ${entry.identifier}: ${message}`));
+        if (entry.routeNum || (context && owner?.identifier==='/us/usc/t2/s1511')) return err(new Error(`Cannot generate qualified section ${entry.identifier}: ${message}`));
         log.warn('Skipping malformed section', { sectionNum, chapterNum, error: message });
       }
     }
@@ -282,3 +292,4 @@ export class XmlToMarkdownAdapter implements IXmlToMarkdownAdapter {
     return ok(files);
   }
 }
+

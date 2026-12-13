@@ -17,7 +17,11 @@ export async function verifyReader({call, docs, finished, wait, origin, cases}) 
     try {
       docs.delete(target);
       if(c.click) {
-        const link=previous.find(n=>n.nodeName==='A' && attr(n,'href')===c.path);
+        const roots=c.linkOwner?previous.filter(n=>n.nodeName==='LI' && attr(n,'id')===c.linkOwner):[];
+        if(c.linkOwner) assert(roots.length===1,'citation owner absent or ambiguous');
+        const links=(c.linkOwner?flatten(roots[0]):previous).filter(n=>n.nodeName==='A' && attr(n,'href')===c.path);
+        if(c.linkOwner) assert(links.length===1,'ambiguous owner-linked destination');
+        const link=links[0];
         assert(link,'link absent from previous document');
         await call('DOM.scrollIntoViewIfNeeded',{nodeId:link.nodeId});
         const {model}=await call('DOM.getBoxModel',{nodeId:link.nodeId});
@@ -49,6 +53,41 @@ export async function verifyReader({call, docs, finished, wait, origin, cases}) 
         assert(previous.some(n=>n.nodeName==='ARTICLE' && flatten(n).some(x=>x.nodeName==='H1')),'article heading owner');
         assert(previous.some(n=>n.nodeName==='META' && attr(n,'name')==='candidate-edition' && attr(n,'content')==='pl-119-154'),'article edition');
         assert(previous.some(n=>n.nodeName==='NAV' && attr(n,'aria-label')==='Chapter' && flatten(n).some(x=>x.nodeName==='A' && attr(x,'href')===c.back)),'chapter return');
+      }
+      if(c.anchors) {
+        const article=previous.filter(n=>n.nodeName==='ARTICLE');
+        assert(article.length===1,'ambiguous article');
+        const children=article[0].children||[];
+        const notes=children.filter(n=>n.nodeName==='H3'||n.nodeName==='H4').map(n=>text(n).trim());
+        assert(JSON.stringify(notes)===JSON.stringify(['Editorial Notes','References in Text','Statutory Notes and Related Subsidiaries','Effective Date']),'note order');
+        const quote=children.findIndex(n=>n.nodeName==='BLOCKQUOTE');
+        const credit='Quote source: Pub. L. 104–4, title I, § 110.';
+        const afterQuote=children.slice(quote+1).find(n=>n.nodeType===1);
+        assert(quote>=0 && afterQuote?.nodeName==='P' && text(afterQuote).trim()===credit && !text(children[quote]).includes(credit),'separate quote attribution');
+        const anchorLabels={
+          'subsec-a':['(a)','Sense of Congress'],
+          'subsec-b':['(b)','Statement of cost'],
+          'subsec-b-1':['(1)','an estimate by the relevant agency'],
+          'subsec-b-2':['(2)','the cost estimate prepared by the Congressional Budget Office'],
+          'subsec-c':['(c)','Cooperation of Office of Management and Budget'],
+        };
+        for(const id of c.anchors) {
+          const nodes=previous.filter(n=>attr(n,'id')===id);
+          assert(nodes.length===1 && nodes[0].nodeName==='LI','fragment missing or ambiguous');
+          const nav=await call('Page.navigate',{url:target+'#'+id});assert(!nav.errorText,'fragment navigation');
+          await wait(async()=>{
+            const frame=(await call('Page.getFrameTree')).frameTree.frame;
+            return frame.url===target && frame.urlFragment==='#'+id && !frame.unreachableUrl;
+          });
+          const {root:fragmentRoot}=await call('DOM.getDocument',{depth:-1});
+          previous=flatten(fragmentRoot);
+          const articles=previous.filter(n=>n.nodeName==='ARTICLE');
+          assert(articles.length===1,'missing article after navigation');
+          const actual=flatten(articles[0]).filter(n=>attr(n,'id')===id);
+          const [label,start]=anchorLabels[id];
+          assert(actual.length===1 && actual[0].nodeName==='LI','fragment outside expected article');
+          assert(text(actual[0]).trim().startsWith(label+' '+start),'fragment provision mislabeled');
+        }
       }
       console.error('reader verified',JSON.stringify(evidence));
     } catch(err) {

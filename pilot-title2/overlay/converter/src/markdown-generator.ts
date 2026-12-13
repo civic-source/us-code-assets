@@ -244,7 +244,8 @@ export function generateMarkdownForSection(
   currentThrough: string,
   uslmIdentifier?: string,
   routeSection = sectionNum,
-  chapterIdentifier?: string
+  chapterIdentifier?: string,
+  privateBody?: (body:string)=>string
 ): MarkdownFile {
   const heading = extractHeading(sectionChildren);
   const now = new Date().toISOString();
@@ -264,7 +265,8 @@ export function generateMarkdownForSection(
     status,
   });
 
-  const body = generateSectionBody(sectionChildren);
+  const original = generateSectionBody(sectionChildren);
+  const body = privateBody ? privateBody(original) : original;
 
   const baseLocator = uslmIdentifier ?? `/us/usc/t${titleNum}/s${sectionNum}`;
   const notes = extractStructuredNotes(sectionChildren, baseLocator);
@@ -295,3 +297,4 @@ export function generateMarkdownForSection(
     unsupportedStructures,
   };
 }
+
