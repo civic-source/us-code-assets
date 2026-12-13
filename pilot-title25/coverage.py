@@ -1,5 +1,6 @@
 """Classify source coverage against verified witness shapes, never admit/render."""
 import base64
+import gzip
 from collections import Counter
 from hashlib import sha256
 import json
@@ -170,9 +171,14 @@ if __name__=="__main__":
     witnesses=captured_slices(source,p,PINS)
     result=build_report(ET.fromstring(source),p,witnesses)
     output=json_bytes(result)+b"\n"
-    if len(output)>1048576:
-        raise ValueError("source coverage report exceeds bound")
+    print("Source-only coverage counts:",json.dumps(result["counts"],sort_keys=True),flush=True)
+    print("Source report raw bytes:",len(output),flush=True)
+    if len(output)>2097152:
+        raise ValueError("raw source coverage report exceeds bound")
+    compressed=gzip.compress(output,compresslevel=9,mtime=0)
+    if len(compressed)>524288 or gzip.decompress(compressed)!=output:
+        raise ValueError("compressed source coverage report exceeds bound or differs on restore")
     with Path(sys.argv[3]).open("xb") as f:
-        f.write(output)
-    print("Source-only coverage counts:",json.dumps(result["counts"],sort_keys=True))
+        f.write(compressed)
     print("Source coverage report SHA-256:",D(output))
+    print("Compressed source report SHA-256:",D(compressed))

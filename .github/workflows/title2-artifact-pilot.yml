@@ -4,11 +4,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pilot-title25-shape-coverage-v1
+  group: pilot-title25-shape-coverage-v2
   cancel-in-progress: false
 jobs:
   audit:
-    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title25-shape-coverage-v1' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title25-shape-coverage-v1' && github.run_attempt == '1'
+    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title25-shape-coverage-v2' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title25-shape-coverage-v2' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -32,14 +32,14 @@ jobs:
             ip link set lo up
             test -z "$(ip -o route show default)"
             exec setpriv --reuid="$1" --regid="$2" --init-groups env PATH="$3" RUNNER_TEMP="$4" HOME="$5" bash -ceu "
-              python -B pilot-title25/coverage.py \"\$RUNNER_TEMP/usc25.zip\" pilot-title25/title25-scope.json.gz \"\$RUNNER_TEMP/title25-shape-coverage.json\"
+              python -B pilot-title25/coverage.py \"\$RUNNER_TEMP/usc25.zip\" pilot-title25/title25-scope.json.gz \"\$RUNNER_TEMP/title25-shape-coverage.json.gz\"
             "
           ' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP" "$HOME"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: title25-shape-coverage
-          path: ${{ runner.temp }}/title25-shape-coverage.json
+          path: ${{ runner.temp }}/title25-shape-coverage.json.gz
           if-no-files-found: error
           retention-days: 1
-          compression-level: 6
+          compression-level: 0
