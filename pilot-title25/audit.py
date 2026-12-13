@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 NS="{http://xml.house.gov/schemas/uslm/1.0}"
 SHAPES={"table","ref","list","continuation","quotedContent","footnote","quotedText"}
-HIERARCHY={"uscDoc","main","title","subtitle","chapter","subchapter","part","subpart","division","subdivision","article"}
+HIERARCHY={"uscDoc","main","title","subtitle","chapter","subchapter","part","subpart","division","subdivision","article","level"}
 LEGAL_ANCESTORS={NS+name for name in HIERARCHY}
 TITLE25={"title":25,"member":"usc25.xml","edition":"Online@119-154",
          "sha256":"6dc814f74aa1ceb18c779660b47432f3a9881c4bb92b670b8c65f4e3853b5a8e"}
@@ -72,6 +72,8 @@ def inspect(root, projection):
     chapters=defaultdict(list)
     dispositions=Counter()
     shapes=defaultdict(list)
+    generic_levels=[]
+    ancestry_witnesses={}
 
     def visit(node,parents,locator):
         if node.tag==NS+"section":
@@ -83,8 +85,14 @@ def inspect(root, projection):
             if row["state"]=="eligible-private":
                 if row["kind"]!="regular":
                     raise ValueError("nonregular owner accidentally admitted")
-                if any(p.tag not in LEGAL_ANCESTORS for p in parents):
-                    raise ValueError(f"not a direct regular source owner {locator}")
+                ancestry=[(p.tag,"/".join(locator.split("/")[:i+1])) for i,p in enumerate(parents)]
+                invalid=[(tag,path) for tag,path in ancestry if tag not in LEGAL_ANCESTORS]
+                if node.get("identifier") in {title_id+"/s"+part for part in ("1451","1452","1453")}:
+                    ancestry_witnesses[node.get("identifier")]=ancestry
+                if invalid:
+                    raise ValueError(f"not a direct regular source owner {locator}: {invalid}")
+                if any(p.tag==NS+"level" for p in parents):
+                    generic_levels.append(locator)
                 parent_chapter=next((n for n in reversed(parents) if n.tag==NS+"chapter"),None)
                 if parent_chapter is None:
                     raise ValueError(f"section with no publisher chapter {locator}")
@@ -123,7 +131,9 @@ def inspect(root, projection):
         raise ValueError("frozen source inventory has missing rows")
     return dict(edition=projection["edition"],title=title,memberSha256=projection["sha256"],
             rows=len(observed),eligible=len(routes),exclusiveChapters=len(chapters),
-            held=dict(sorted(dispositions.items())),shapeCounts={k:len(v) for k,v in sorted(shapes.items())},
+            held=dict(sorted(dispositions.items())),genericLevelOwners=len(generic_levels),
+            firstGenericLevelLocator=generic_levels[0] if generic_levels else None,
+            ancestryWitnesses=ancestry_witnesses,shapeCounts={k:len(v) for k,v in sorted(shapes.items())},
             firstShapeWitness={k:v[0] for k,v in sorted(shapes.items())})
 
 
@@ -143,7 +153,7 @@ if __name__=="__main__":
     try:
         inspect(source,trial)
     except ValueError as error:
-        if str(error)!=f"not a direct regular source owner {nested['locator']}":
+        if not str(error).startswith(f"not a direct regular source owner {nested['locator']}: "):
             raise
     else:
         raise ValueError("nested owner mutation passed")
