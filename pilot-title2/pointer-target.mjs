@@ -24,13 +24,23 @@ export async function pointerTarget(call, link, evidence = {}) {
   if (!ids.size) throw Error('citation has no browser node identity');
   const nodeId = link.nodeId;
   await call('DOM.scrollIntoViewIfNeeded',{nodeId});
-  const { cssVisualViewport: viewport } = await call('Page.getLayoutMetrics');
-  const {clientWidth: width, clientHeight: height} = viewport;
-  const inView = ({x,y}) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
+  const metrics = async () => {
+    const {cssVisualViewport:v} = await call('Page.getLayoutMetrics');
+    if (!v || v.scale !== 1 || ![v.pageX,v.pageY,v.clientWidth,v.clientHeight].every(Number.isFinite)) {
+      throw Error('unknown citation viewport transform');
+    }
+    return v;
+  };
+  const viewport = await metrics();
+  evidence.viewportPageOffset = [viewport.pageX,viewport.pageY];
+  const inView = ({x,y}) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < viewport.clientWidth && y < viewport.clientHeight;
+  // Blink hit-testing takes document CSS coordinates; mouse input takes viewport CSS coordinates.
   const isTarget = async point => {
     if (!inView(point)) return false;
+    const x = Math.round(point.x + viewport.pageX);
+    const y = Math.round(point.y + viewport.pageY);
     try {
-      const {backendNodeId} = await call('DOM.getNodeForLocation', {...point, ignorePointerEventsNone:false});
+      const {backendNodeId} = await call('DOM.getNodeForLocation', {x,y,ignorePointerEventsNone:false});
       return ids.has(backendNodeId);
     } catch (err) {
       if (err?.message === 'No node found at given location') {
@@ -56,6 +66,10 @@ export async function pointerTarget(call, link, evidence = {}) {
       seen.add(key);
       if (!await isTarget(point)) continue;
       await call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      const after = await metrics();
+      if (['pageX','pageY','clientWidth','clientHeight'].some(key=>viewport[key]!==after[key])) {
+        throw Error('citation viewport moved after hover');
+      }
       if (await isTarget(point)) return {...point,...evidence};
     }
   }
