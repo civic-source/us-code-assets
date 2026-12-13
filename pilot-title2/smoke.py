@@ -149,3 +149,7 @@ with chrome_page() as endpoint:
  bindings=json.loads(result.stdout);assert len(bindings)==(2 if mode=='private-1511' else 1)
  for oid,loc,digest,route in bindings:assert owners[route]==[oid,loc,digest]
  if extra:assert bindings[-1][-1]==extra
+ for line in result.stderr.splitlines():
+  if line.startswith('reader verified '):
+   print(line.replace(endpoint,'[loopback debugger endpoint]'))
+ print('same-run Pagefind bindings verified',json.dumps(bindings,separators=(',',':')))

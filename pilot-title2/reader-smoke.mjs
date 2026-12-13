@@ -1,4 +1,6 @@
 // Runs inside the existing CDP browser session. Page scripts remain disabled throughout these navigations.
+import { pointerTarget } from './pointer-target.mjs';
+
 export async function verifyReader({call, docs, finished, wait, origin, cases}) {
   const {createHash} = await import('node:crypto');
   const assert = (ok, label) => { if (!ok) throw Error(label); };
@@ -23,9 +25,18 @@ export async function verifyReader({call, docs, finished, wait, origin, cases}) 
         if(c.linkOwner) assert(links.length===1,'ambiguous owner-linked destination');
         const link=links[0];
         assert(link,'link absent from previous document');
-        await call('DOM.scrollIntoViewIfNeeded',{nodeId:link.nodeId});
-        const {model}=await call('DOM.getBoxModel',{nodeId:link.nodeId});
-        const q=model.content, x=(q[0]+q[4])/2, y=(q[1]+q[5])/2;
+        let x,y;
+        if (c.linkOwner) {
+          evidence.pointer = {};
+          ({ x,y } = await pointerTarget(call,link,evidence.pointer));
+          Object.assign(evidence.pointer,{x,y});
+        } else {
+          await call('DOM.scrollIntoViewIfNeeded',{nodeId:link.nodeId});
+          const {model}=await call('DOM.getBoxModel',{nodeId:link.nodeId});
+          const q=model.content;
+          x=(q[0]+q[4])/2;
+          y=(q[1]+q[5])/2;
+        }
         for(const type of ['mousePressed','mouseReleased'])
           await call('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
       } else {

@@ -4,11 +4,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pilot-title2-119154-artifact-v5
+  group: pilot-title2-119154-artifact-v6
   cancel-in-progress: false
 jobs:
   batch:
-    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title2-119154-artifact-v5' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title2-119154-artifact-v5' && github.run_attempt == '1'
+    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title2-119154-artifact-v6' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title2-119154-artifact-v6' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
