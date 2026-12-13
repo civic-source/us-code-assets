@@ -29,8 +29,16 @@ export async function pointerTarget(call, link, evidence = {}) {
   const inView = ({x,y}) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < width && y < height;
   const isTarget = async point => {
     if (!inView(point)) return false;
-    const {backendNodeId} = await call('DOM.getNodeForLocation', {...point, ignorePointerEventsNone:false});
-    return ids.has(backendNodeId);
+    try {
+      const {backendNodeId} = await call('DOM.getNodeForLocation', {...point, ignorePointerEventsNone:false});
+      return ids.has(backendNodeId);
+    } catch (err) {
+      if (err?.message === 'No node found at given location') {
+        evidence.emptyHits = (evidence.emptyHits || 0) + 1;
+        return false;
+      }
+      throw err;
+    }
   };
   const {model} = await call('DOM.getBoxModel',{nodeId});
   const q = model.content;

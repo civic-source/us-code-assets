@@ -43,3 +43,30 @@ test('offscreen or invalid geometry cannot trigger a pointer press',async()=>{
   await assert.rejects(pointerTarget(call,link),/no visible pointer hit/);
   assert.deepEqual(presses,[]);
 });
+
+test('an empty hit does not hide a later visible fragment',async()=>{
+  const {call}=harness({hit:({x,y})=>{
+    if (x===25 && y===40) return 31;
+    throw Error('No node found at given location');
+  }});
+  const point=await pointerTarget(call,link);
+  assert.equal(point.x,25);
+  assert.equal(point.y,40);
+  assert(point.emptyHits > 0);
+});
+
+test('unexpected CDP errors still abort',async()=>{
+  const {call}=harness({hit:()=>{throw Error('Target closed');}});
+  await assert.rejects(pointerTarget(call,link),/Target closed/);
+});
+
+test('a point lost on hover never becomes a click target',async()=>{
+  let first=true;
+  const {call,presses}=harness({quads:[visible],hit:({x,y})=>{
+    if(x!==15 || y!==13) return 99;
+    if(first){first=false;return 31;}
+    throw Error('No node found at given location');
+  }});
+  await assert.rejects(pointerTarget(call,link),/no visible pointer hit/);
+  assert.deepEqual(presses.map(x=>x.type),['mouseMoved']);
+});

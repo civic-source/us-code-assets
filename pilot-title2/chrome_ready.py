@@ -1,9 +1,11 @@
 """Bound Chrome DevTools discovery to its child process and IPv4 loopback."""
 from contextlib import contextmanager
+import errno
 from http.client import HTTPConnection, HTTPException
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -107,10 +109,42 @@ def wait_for_page(proc, stderr_path, max_wait):
     raise BrowserReadinessError(f"Chrome DevTools discovery timed out: {phase}")
 
 
+def remove_profile(root):
+    for attempt in range(6):
+        try:
+            shutil.rmtree(root)
+            return
+        except OSError as exc:
+            if exc.errno == errno.ENOENT and not root.exists():
+                return
+            if exc.errno != errno.ENOTEMPTY or attempt == 5:
+                raise
+            time.sleep(0.1)
+
+
+@contextmanager
+def profile_directory():
+    root = Path(tempfile.mkdtemp())
+    primary = None
+    try:
+        yield root
+    except BaseException as exc:
+        primary = exc
+        raise
+    finally:
+        try:
+            remove_profile(root)
+        except OSError as exc:
+            note = f"Chrome profile cleanup refused (errno {exc.errno})"
+            if primary is not None:
+                primary.add_note(note)
+            else:
+                raise BrowserReadinessError(note) from None
+
+
 @contextmanager
 def chrome_page(max_wait=30.0):
-    with tempfile.TemporaryDirectory() as scratch:
-        root = Path(scratch)
+    with profile_directory() as root:
         profile = root / "profile"
         profile.mkdir()
         log = root / "chrome.stderr"

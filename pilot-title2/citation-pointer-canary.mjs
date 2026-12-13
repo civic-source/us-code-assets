@@ -5,6 +5,7 @@ import { pointerTarget } from './pointer-target.mjs';
 
 const [endpoint,origin,cases]=JSON.parse(readFileSync(0,'utf8'));
 const socket=new WebSocket(endpoint);
+let closeBrowser;
 try {
   await new Promise((resolve,reject)=>{
     socket.addEventListener('open',resolve,{once:true});
@@ -27,6 +28,7 @@ try {
     pending.set(++seq,{resolve,reject});
     socket.send(JSON.stringify({id:seq,method,params}));
   });
+  closeBrowser=()=>call('Browser.close');
   async function wait(fn) {
     for(let i=0;i<140;i++){
       const x=await fn();
@@ -56,5 +58,12 @@ try {
   assert.equal((await call('Page.getFrameTree')).frameTree.frame.url,url);
   console.log('Actual Chrome occlusion negative refused before a pointer press.');
 } finally {
+  if (closeBrowser && socket.readyState===WebSocket.OPEN) {
+    await Promise.race([
+      closeBrowser().catch(()=>{}),
+      new Promise(resolve=>socket.addEventListener('close',resolve,{once:true})),
+      new Promise(resolve=>setTimeout(resolve,750)),
+    ]);
+  }
   socket.close();
 }
