@@ -1,45 +1,46 @@
-name: Title 2 private-candidate checkpoint
+name: Verify the archive-backed Title 2 reader
 on:
   create:
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: pilot-title2-119154-artifact-v6
+  group: pilot-title2-archive-handoff-v1
   cancel-in-progress: false
 jobs:
-  batch:
-    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title2-119154-artifact-v6' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title2-119154-artifact-v6' && github.run_attempt == '1'
+  handoff:
+    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title2-archive-handoff-v1' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title2-archive-handoff-v1' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: civic-source/us-code-tracker
-          ref: ddccc9eba2132d0e41e9f3b92452957ff7868d24
-          path: tracker
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.22.3
           package-manager-cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-        with:
-          version: 11.1.1
-          run_install: false
-      - name: Build and verify one candidate
+      - name: Restore only the verified v6 artifact
         env:
-          CIVIC_TITLE2_MODE: private-1511
+          GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: bash pilot-title2/bootstrap.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: title2-119154-candidate
-          path: |
-            delivery/checkpoint.tgz
-            delivery/verification.json
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
+        run: |
+          set -euo pipefail
+          umask 077
+          test ! -e "$RUNNER_TEMP/title2-v6.zip"
+          gh api --method GET repos/civic-source/us-code-assets/actions/artifacts/16654000833/zip > "$RUNNER_TEMP/title2-v6.zip"
+          printf '%s  %s\n' 3880fb72869b9748b4008174f989729b494f2ec616870df620f356964d92fde0 "$RUNNER_TEMP/title2-v6.zip" | sha256sum -c -
+          base64 --decode pilot-title2/scope.gz.b64 > "$RUNNER_TEMP/title2-scope.gz"
+          printf '%s  %s\n' e6772097a67d0a49fbc3c1b58c16c4b76e56df1a15dd90708c48e55bc060d953 "$RUNNER_TEMP/title2-scope.gz" | sha256sum -c -
+      - name: Check the archive-backed reader and stale-manifest refusal offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec sudo -n unshare --net -- bash -ceu '
+            ip link set lo up
+            test -z "$(ip -o route show default)"
+            exec setpriv --reuid="$1" --regid="$2" --init-groups env -u GH_TOKEN PATH="$3" RUNNER_TEMP="$4" HOME="$5" bash -ceu "
+              google-chrome --version
+              python -B pilot-title2/archive-handoff/check.py \"\$RUNNER_TEMP/title2-v6.zip\" \"\$RUNNER_TEMP/title2-scope.gz\"
+            "
+          ' _ "$(id -u)" "$(id -g)" "$PATH" "$RUNNER_TEMP" "$HOME"
