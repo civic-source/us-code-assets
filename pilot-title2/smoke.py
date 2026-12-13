@@ -98,11 +98,14 @@ try{
   self.send_response(200);self.send_header('Content-Type','text/html');self.end_headers();self.wfile.write(b)
 srv.RequestHandlerClass=Probe
 # CDP captures the clicked document response itself; the filesystem oracle is independent.
-import tempfile
+from chrome_ready import chrome_page
 cdp=r"""import assert from 'node:assert/strict';import {createHash} from 'node:crypto';
-const [port,origin,prefix]=process.argv.slice(2);
-const [page]=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).filter(p=>p.type==='page');
-const ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
+const [origin,prefix,readerModule,readerCases,extraCase]=process.argv.slice(2);
+const ws=new WebSocket(pageEndpoint);
+await new Promise((resolve,reject)=>{
+ ws.addEventListener('open',resolve,{once:true});
+ ws.addEventListener('error',()=>reject(Error('CDP connection failed')),{once:true});
+});
 let seq=0;const pending=new Map(),docs=new Map(),finished=new Set();
 ws.onmessage=({data})=>{const m=JSON.parse(data);if(m.id){const [ok,no]=pending.get(m.id);pending.delete(m.id);m.error?no(Error(m.error.message)):ok(m.result)}
 else if(m.method==='Network.responseReceived'&&m.params.type==='Document')docs.set(m.params.response.url,[m.params.requestId,m.params.response.status]);
@@ -111,10 +114,10 @@ const call=(method,params={})=>new Promise((ok,no)=>{pending.set(++seq,[ok,no]);
 const evalJS=async expression=>(await call('Runtime.evaluate',{expression,returnByValue:true})).result.value;
 async function wait(fn){for(let i=0;i<250;i++){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,80))}throw Error('browser gate timeout')}
 await call('Network.enable');await call('Page.enable');
-const {verifyReader}=await import(process.argv[5]);
-await verifyReader({call,docs,finished,wait,origin,cases:JSON.parse(process.argv[6])});
+const {verifyReader}=await import(readerModule);
+await verifyReader({call,docs,finished,wait,origin,cases:JSON.parse(readerCases)});
 const outputs=[];
-for(const [probe,expected] of [['probe',null],['probe-1511',JSON.parse(process.argv[7])]]) {
+for(const [probe,expected] of [['probe',null],['probe-1511',JSON.parse(extraCase)]]) {
  if(probe==='probe-1511'&&!expected)continue;
  await call('Page.navigate',{url:origin+prefix+probe});
  await wait(async()=>await evalJS('location.href')===origin+prefix+probe);
@@ -132,17 +135,17 @@ for(const [probe,expected] of [['probe',null],['probe-1511',JSON.parse(process.a
  outputs.push(binding);
 }
 console.log(JSON.stringify(outputs));ws.close()"""
-with tempfile.TemporaryDirectory() as profile:
- import time
- chrome=subprocess.Popen(['google-chrome','--headless','--disable-background-networking','--no-proxy-server','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'])
+with chrome_page() as endpoint:
+ source='const pageEndpoint='+json.dumps(endpoint)+';\n'+cdp
+ args=['node','--input-type=module','-',origin,prefix,Path(__file__).with_name('reader-smoke.mjs').resolve().as_uri(),json.dumps(cases),json.dumps(extra)]
  try:
-  portfile=Path(profile)/'DevToolsActivePort'
-  for i in range(100):
-   if portfile.exists():break
-   time.sleep(.1)
-  result=subprocess.check_output(['node','--input-type=module','-',portfile.read_text().splitlines()[0],origin,prefix,Path(__file__).with_name('reader-smoke.mjs').resolve().as_uri(),json.dumps(cases),json.dumps(extra)],input=cdp.encode(),timeout=100)
-  bindings=json.loads(result);assert len(bindings)==(2 if mode=='private-1511' else 1)
-  for oid,loc,digest,route in bindings:assert owners[route]==[oid,loc,digest]
-  if extra:assert bindings[-1][-1]==extra
- finally:chrome.terminate();chrome.wait(timeout=10)
-
+  result=subprocess.run(args,input=source,text=True,capture_output=True,timeout=100)
+ except subprocess.TimeoutExpired:
+  raise SystemExit('Title 2 CDP reader and search checks timed out') from None
+ if result.returncode:
+  details=result.stderr.replace(endpoint,'[loopback debugger endpoint]')[-4000:]
+  if details:print(details,file=sys.stderr)
+  raise SystemExit(f'Title 2 CDP reader and search checks failed (exit {result.returncode})')
+ bindings=json.loads(result.stdout);assert len(bindings)==(2 if mode=='private-1511' else 1)
+ for oid,loc,digest,route in bindings:assert owners[route]==[oid,loc,digest]
+ if extra:assert bindings[-1][-1]==extra

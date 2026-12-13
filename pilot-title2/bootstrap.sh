@@ -12,6 +12,7 @@ work=$2
 test -z "$(ip -o route show default)"
 ip -o link | awk -F': ' '$2!="lo" {exit 1}'
 test "$(cat /sys/class/net/lo/flags)" != 0x8
+python -B "$P/chrome_canary.py"
 else
 work=$(mktemp -d "$RUNNER_TEMP/title2.XXXXXXXX")
 mkdir -m 700 "$work/temp"
