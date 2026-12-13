@@ -80,18 +80,22 @@ try {
   await call('Network.enable');
   await call('Network.setCacheDisabled',{cacheDisabled:true});
   await call('Emulation.setScriptExecutionDisabled',{value:true});
-  const path=cases[0];
   for(const [width,height] of [[1280,800],[360,740]]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-    await visit(index);
-    await follow(path);
-    assert.equal((await all('main h1')).length,1);
-    assert.equal((await all('[role="status"]')).length,1);
-    assert.equal((await all('[data-source-heading] a')).length,2);
-    assert.equal((await all('[data-source-note] a')).length,4);
-    assert((await htmlOf('[role="status"]')).includes('Repealed'));
-    await follow(index);
-    console.log('No JS: Chapter 4 → §100 → Chapter 4 and actual response hashes matched at width '+width);
+    for(const [chapter,path,notice,citations,target] of cases) {
+      await visit(chapter);
+      await follow(path);
+      assert.equal((await all('main h1')).length,1);
+      assert.equal((await all('[role="status"]')).length,1);
+      assert((await htmlOf('[role="status"]')).includes(notice));
+      assert.equal((await all('article h2[data-source-notes-group]')).length,1);
+      assert.equal((await all('article h3[data-source-note-heading]')).length,1);
+      assert.equal((await all('[data-source-note] a')).length,citations);
+      assert((await htmlOf('[data-source-target="/us/usc/t25/s'+target+'"]')).includes('/us/usc/119-154/t25/s'+target+'/'));
+      assert.equal((await all('meta[http-equiv="Refresh"], [rel="successor-version"]')).length,0);
+      await follow(chapter);
+      console.log('No JS: '+notice+' notice trip at '+width+'px; exact document hashes.');
+    }
   }
 } finally {
   if(closeChrome && socket.readyState===WebSocket.OPEN) {

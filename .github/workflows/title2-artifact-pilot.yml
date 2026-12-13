@@ -1,14 +1,14 @@
-name: Verify private Title 25 source notice in Chrome
+name: Verify private Title 25 omitted and transferred notices in Chrome
 on:
   create:
 permissions:
   contents: read
 concurrency:
-  group: pilot-title25-status-notice-browser-v1
+  group: pilot-title25-notice-contrast-browser-v1
   cancel-in-progress: false
 jobs:
   browser:
-    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title25-status-notice-browser-v1' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title25-status-notice-browser-v1' && github.run_attempt == '1'
+    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/title25-notice-contrast-browser-v1' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/title25-notice-contrast-browser-v1' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
