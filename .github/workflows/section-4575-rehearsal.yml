@@ -3,11 +3,11 @@ on: [create]
 permissions:
   contents: read
 concurrency:
-  group: pilot-section-4575-rehearsal-v1
+  group: pilot-section-4575-rehearsal-v2
   cancel-in-progress: false
 jobs:
   one-owner:
-    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/section-4575-rehearsal-v1' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/section-4575-rehearsal-v1' && github.run_attempt == '1'
+    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/section-4575-rehearsal-v2' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/section-4575-rehearsal-v2' && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
