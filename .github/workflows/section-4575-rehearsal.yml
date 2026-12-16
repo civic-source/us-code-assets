@@ -1,0 +1,33 @@
+name: Private section 4575 archive rehearsal
+on: [create]
+permissions:
+  contents: read
+concurrency:
+  group: pilot-section-4575-rehearsal-v1
+  cancel-in-progress: false
+jobs:
+  one-owner:
+    if: github.repository == 'civic-source/us-code-assets' && github.ref == 'refs/heads/pilot/section-4575-rehearsal-v1' && github.event.ref_type == 'branch' && github.event.ref == 'pilot/section-4575-rehearsal-v1' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: civic-source/us-code-tracker
+          ref: c3f81aadf82b13517350a9dfb30160b2a84c6120
+          path: tracker
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.1.1
+          run_install: false
+      - name: Run nonpublishing one-owner archive test
+        shell: bash
+        run: bash pilot-4575/hosted.sh

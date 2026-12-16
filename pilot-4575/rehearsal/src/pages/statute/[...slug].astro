@@ -1,0 +1,17 @@
+---
+import fixture from '../../fixture.json';
+export function getStaticPaths() {
+  return [{ params: { slug: fixture.slug }, props: fixture }];
+}
+const { slug, owner, publisherId, edition, html } = Astro.props;
+---
+<html lang="en"><head><meta charset="utf-8" /><title>Nonpublishing source fidelity test</title>
+<meta name="accepted-release" content="pl-119-154" />
+<meta name="robots" content="noindex,nofollow" />
+<link rel="canonical" href={`https://civic-source.github.io/us-code-tracker/statute/${slug}/`} />
+</head><body>
+<main id="main-content"><article data-pagefind-body>
+<div id="current-statute-body" data-statute-route={slug} data-publisher-identifier={owner}
+     data-publisher-id={publisherId} data-statute-edition={edition} data-statute-status="active" set:html={html} />
+</article></main>
+</body></html>
